@@ -37,7 +37,7 @@ X and Threads share the post. Constraints:
 - No emoji unless the source reel uses them
 - No "link in bio" phrasing — if there's a permalink worth sharing, append it
 
-**Then invoke the `humanize` skill** on the draft to strip AI tells (em-dashes used as connectors, "it's not just X, it's Y" patterns, listicle cadence, hedging). If the humanize skill isn't installed, say so and proceed with a manual humanization pass using these same principles.
+**Then invoke the `humanizer` skill** (installed at `.claude/skills/humanizer/`) on the draft to strip AI tells (em-dashes as connectors, "it's not just X, it's Y" patterns, listicle cadence, hedging, etc.).
 
 ## 4. Show the draft and get approval
 
