@@ -28,16 +28,8 @@ def env(name: str) -> str:
     return val
 
 
-def main() -> None:
-    load_dotenv()
-    p = argparse.ArgumentParser()
-    g = p.add_mutually_exclusive_group(required=True)
-    g.add_argument("--text")
-    g.add_argument("--text-file")
-    args = p.parse_args()
-
-    text = args.text if args.text is not None else Path(args.text_file).read_text().strip()
-
+def post(text: str) -> str:
+    """Publish a thread and return its permalink (or media_id as fallback)."""
     user_id = env("THREADS_USER_ID")
     token = env("THREADS_ACCESS_TOKEN")
 
@@ -47,10 +39,10 @@ def main() -> None:
         timeout=30,
     )
     if create.status_code >= 300:
-        sys.exit(f"Threads create error {create.status_code}: {create.text}")
+        raise RuntimeError(f"Threads create error {create.status_code}: {create.text}")
     creation_id = create.json()["id"]
 
-    # Threads docs recommend ~30s before publishing; for text-only it's usually instant.
+    # Docs recommend ~30s before publishing; text-only is usually instant.
     time.sleep(2)
 
     publish = requests.post(
@@ -59,7 +51,7 @@ def main() -> None:
         timeout=30,
     )
     if publish.status_code >= 300:
-        sys.exit(f"Threads publish error {publish.status_code}: {publish.text}")
+        raise RuntimeError(f"Threads publish error {publish.status_code}: {publish.text}")
 
     media_id = publish.json()["id"]
     permalink = requests.get(
@@ -68,9 +60,22 @@ def main() -> None:
         timeout=30,
     )
     if permalink.ok:
-        print(permalink.json().get("permalink", media_id))
-    else:
-        print(media_id)
+        return permalink.json().get("permalink", media_id)
+    return media_id
+
+
+def main() -> None:
+    load_dotenv()
+    p = argparse.ArgumentParser()
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--text")
+    g.add_argument("--text-file")
+    args = p.parse_args()
+    text = args.text if args.text is not None else Path(args.text_file).read_text().strip()
+    try:
+        print(post(text))
+    except RuntimeError as e:
+        sys.exit(str(e))
 
 
 if __name__ == "__main__":

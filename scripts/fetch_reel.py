@@ -27,21 +27,25 @@ def env(name: str) -> str:
     return val
 
 
-def latest_reel(ig_user_id: str, token: str) -> dict:
+def recent_reels(ig_user_id: str, token: str, limit: int = 25) -> list[dict]:
     r = requests.get(
         f"{GRAPH}/{ig_user_id}/media",
         params={
             "fields": "id,media_type,media_product_type,media_url,permalink,caption,timestamp",
-            "limit": 25,
+            "limit": limit,
             "access_token": token,
         },
         timeout=30,
     )
     r.raise_for_status()
-    for item in r.json().get("data", []):
-        if item.get("media_product_type") == "REELS":
-            return item
-    sys.exit("no reels found in the 25 most recent media items")
+    return [it for it in r.json().get("data", []) if it.get("media_product_type") == "REELS"]
+
+
+def latest_reel(ig_user_id: str, token: str) -> dict:
+    reels = recent_reels(ig_user_id, token)
+    if not reels:
+        sys.exit("no reels found in the 25 most recent media items")
+    return reels[0]
 
 
 def download(url: str, dest: Path) -> None:
