@@ -1,0 +1,58 @@
+name: content-engine
+
+on:
+  schedule:
+    # Every 20 min: handles Telegram replies promptly. The engine itself only
+    # GENERATES once per UTC day, at/after POST_HOUR_UTC (default 14:00 UTC).
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: content-engine
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Run content engine
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+          THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Optional knobs — set as repo Variables (Settings → Variables), not Secrets.
+          POST_HOUR_UTC: ${{ vars.POST_HOUR_UTC }}
+          DAILY_DRAFTS: ${{ vars.DAILY_DRAFTS }}
+          AUTO_PUBLISH: ${{ vars.AUTO_PUBLISH }}
+        run: python scripts/engine.py
+
+      - name: Commit state changes
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- state/; then
+            git add state/
+            git commit -m "engine: tick $(date -u +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+            # Another workflow (e.g. repurpose-reel) may have pushed since checkout.
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
+            for i in 1 2 3 4; do git push && break || sleep $((2 ** i)); done
+          fi

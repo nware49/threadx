@@ -102,6 +102,84 @@ The very first run **bookmarks your current latest reel without enqueueing it**.
 
 ---
 
+## Daily content engine (gather → create → polish → post)
+
+The reel flow above is *reactive* — it waits for you to post a reel. The
+content engine is *proactive*: it manufactures an original X + Threads post
+every day, from scratch, on a schedule. Same publishers, same Telegram approval
+gate, same humanizer voice.
+
+```
+cron (~20m) → process Telegram replies (publish / skip / replace)
+                          │
+              once/day, at/after POST_HOUR_UTC:
+                          ▼
+   GATHER   pull fresh RSS items (content/sources.json) + your pillars
+                          │
+                          ▼
+   CREATE   Claude writes several distinct original candidates
+                          │
+                          ▼
+   POLISH   second Claude pass: humanize, tighten, enforce 280 chars
+                          │
+                          ▼
+   POST     DM you the draft on Telegram → publish on your reply
+            (or AUTO_PUBLISH=1 to skip approval and post immediately)
+```
+
+### The four stages
+
+| Stage | File | What it does |
+|---|---|---|
+| Gather | `scripts/gather.py` | Reads `content/sources.json` (RSS feeds + lookback window) and `content/pillars.md` (your voice/themes). Returns fresh seeds. |
+| Create | `scripts/create.py` | Claude turns seeds + pillars into several distinct candidate posts, avoiding your recent posts. |
+| Polish | `scripts/polish.py` | Second Claude pass with the humanizer skill: cuts to one idea, enforces ≤ 280 chars, makes it sound typed-not-drafted. |
+| Post | `scripts/engine.py` | Orchestrates the above, queues the draft, DMs you, and publishes to X + Threads on approval. |
+
+### Configure it
+
+1. **Edit `content/pillars.md`** — this is the brief Claude writes from. Vague
+   pillars produce vague posts; be specific about voice, themes, and hard nos.
+2. **Edit `content/sources.json`** — the RSS feeds to gather from, how many
+   items per feed, and how far back to look. The defaults are placeholders.
+3. **Set the knobs** (optional) — `POST_HOUR_UTC` (when to generate, default
+   14:00 UTC), `DAILY_DRAFTS` (posts per day, default 1), `AUTO_PUBLISH`
+   (`1` skips the Telegram approval gate). See `.env.example`.
+
+State lives in `state/engine.json` (separate from the reel queue): the Telegram
+cursor, the last date it generated, the pending drafts, and a rolling log of
+recent posts used to keep it from repeating itself.
+
+### Three ways to perpetuate it
+
+Pick whichever matches where you run things — all three call `scripts/engine.py`:
+
+- **GitHub Actions** — `.github/workflows/content-engine.yml`. Cron every 20 min,
+  commits state back to the repo. Add the same secrets as the reel flow (minus
+  the IG ones, plus nothing new), and the optional knobs as repo **Variables**.
+- **GitLab CI** — `.gitlab-ci.yml`. Define the job here, then create a **pipeline
+  schedule** in GitLab (CI/CD → Schedules). Needs a `CI_PUSH_TOKEN` project
+  access token (`write_repository` scope) so it can commit state back.
+- **System cron** — `cron/content-engine.crontab` + `cron/run.sh` for a box you
+  own. Edit the absolute path, then `crontab cron/content-engine.crontab`.
+
+> The first generating run will queue a draft once the clock passes
+> `POST_HOUR_UTC`; before that, ticks only process replies. Trigger a run
+> manually (Actions → content-engine → Run workflow, or `python scripts/engine.py`)
+> to test end-to-end.
+
+### Try it locally
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env            # fill in values
+python scripts/gather.py        # preview today's gathered material
+python scripts/create.py        # see the candidate posts Claude writes
+python scripts/engine.py        # one full tick (generates if past POST_HOUR_UTC)
+```
+
+---
+
 ## Manual workflow (Claude Code slash command)
 
 Inside a Claude Code session, type `/reel-to-posts`. The skill at `.claude/skills/reel-to-posts/SKILL.md` orchestrates fetch → transcribe → draft (with the humanizer skill) → approve → publish, all interactively.
@@ -159,16 +237,29 @@ API key from [console.anthropic.com](https://console.anthropic.com) → `ANTHROP
   reel-to-posts/SKILL.md       Manual interactive workflow (Claude Code)
   humanizer/SKILL.md           Voice/style guide — used as Claude system prompt
 .github/workflows/
-  repurpose-reel.yml           Cron + commit-back state
+  repurpose-reel.yml           Reel flow: cron + commit-back state
+  content-engine.yml           Daily engine: cron + commit-back state
+.gitlab-ci.yml                 Daily engine job for GitLab pipeline schedules
+cron/
+  run.sh                       Self-hosted cron entrypoint for the engine
+  content-engine.crontab       Crontab fragment (edit the path, then install)
+content/
+  pillars.md                   Your voice/themes — the brief Claude writes from
+  sources.json                 RSS feeds + lookback window for the gather step
 scripts/
-  repurpose.py                 Cron orchestrator: queue + replies + new reels
-  draft.py                     Claude API drafter (humanizer cached as system prompt)
+  repurpose.py                 Reel orchestrator: queue + replies + new reels
+  engine.py                    Daily orchestrator: gather → create → polish → post
+  gather.py                    Gather step: RSS feeds + pillars
+  create.py                    Create step: Claude writes original candidates
+  polish.py                    Polish step: humanize + enforce 280 chars
+  draft.py                     Reel drafter (humanizer cached as system prompt)
   telegram.py                  send_message + get_updates wrapper
   fetch_reel.py                IG Graph API + Whisper
   post_to_x.py                 X v2 publisher (importable + CLI)
   post_to_threads.py           Threads Graph API publisher (importable + CLI)
 state/
-  queue.json                   Bookmark + pending drafts + Telegram cursor
+  queue.json                   Reel flow: bookmark + pending + Telegram cursor
+  engine.json                  Daily engine: last run date + pending + recent posts
 ```
 
 ## Resetting

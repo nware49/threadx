@@ -1,0 +1,43 @@
+# GitLab CI mirror of the content engine.
+#
+# This file defines the JOB; the daily cadence is a *pipeline schedule* you
+# create in the GitLab UI: CI/CD → Schedules → New schedule, cron e.g.
+# "*/20 * * * *" (the engine self-guards so it only generates once/day at
+# POST_HOUR_UTC).
+#
+# Required CI/CD variables (Settings → CI/CD → Variables), same names as the
+# GitHub secrets, plus CI_PUSH_TOKEN:
+#   OPENAI_API_KEY, ANTHROPIC_API_KEY,
+#   X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET,
+#   THREADS_USER_ID, THREADS_ACCESS_TOKEN,
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
+#   CI_PUSH_TOKEN  → a Project Access Token with the `write_repository` scope,
+#                    so the job can commit state/engine.json back to the repo.
+#   (optional) POST_HOUR_UTC, DAILY_DRAFTS, AUTO_PUBLISH
+
+stages:
+  - engine
+
+content-engine:
+  stage: engine
+  image: python:3.12-slim
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+  variables:
+    GIT_STRATEGY: clone
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq git >/dev/null
+    - pip install --quiet -r requirements.txt
+  script:
+    - python scripts/engine.py || ENGINE_RC=$?
+    - |
+      git config user.email "ci@threadx.local"
+      git config user.name  "threadx-ci"
+      if ! git diff --quiet -- state/; then
+        git add state/
+        git commit -m "engine: tick $(date -u +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+        git remote set-url origin "https://oauth2:${CI_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+        git push origin "HEAD:${CI_COMMIT_REF_NAME}" -o ci.skip
+      fi
+    - exit ${ENGINE_RC:-0}

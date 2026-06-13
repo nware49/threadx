@@ -1,0 +1,8 @@
+{
+  "feeds": [
+    "https://hnrss.org/frontpage",
+    "https://www.theverge.com/rss/index.xml"
+  ],
+  "max_items_per_feed": 6,
+  "lookback_hours": 48
+}

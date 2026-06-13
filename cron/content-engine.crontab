@@ -1,0 +1,10 @@
+# threadx daily content engine — system crontab fragment.
+#
+# Install:  crontab cron/content-engine.crontab
+# Inspect:  crontab -l
+# Edit the absolute path below to match where you cloned the repo.
+#
+# Runs every 20 minutes so Telegram replies are picked up quickly; the engine
+# only GENERATES a post once per UTC day, at/after POST_HOUR_UTC.
+
+*/20 * * * * /abs/path/to/threadx/cron/run.sh
